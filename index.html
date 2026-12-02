@@ -4561,138 +4561,73 @@ function renderExerciseChart(item) {
    FINISH WORKOUT
 ========================= */
 
-$("finishWorkout").onclick =
-async () => {
+$("finishWorkout").onclick = async () => {
+    const button = $("finishWorkout");
+    const cards = [...document.querySelectorAll(".exerciseWorkout")];
 
-    const cards =
-        [
-            ...document.querySelectorAll(
-                ".exerciseWorkout"
-            )
-        ];
-
-
-    if (
-        !cards.every(
-            card =>
-                card.dataset.finished ===
-                "true"
-        )
-    ) {
-
-        alert(
-            "Finish every exercise first."
-        );
-
+    if (!user || !activeDay || !split) {
+        alert("Workout session is no longer active. Please return home and start it again.");
         return;
     }
 
+    if (!cards.length || !cards.every(card => card.dataset.finished === "true")) {
+        alert("Finish every exercise first.");
+        return;
+    }
 
-    const exercises =
-        cards.map(
-            (card, index) => ({
+    const exercises = cards.map((card, index) => ({
+        name: activeDay.exercises[index]?.name || `Exercise ${index + 1}`,
+        sets: Array.isArray(card.currentSets) ? card.currentSets : []
+    }));
 
-                name:
-                    activeDay
-                        .exercises[index]
-                        .name,
-
-                sets:
-                    card.currentSets
-            })
-        );
-
+    if (exercises.some(exercise => !exercise.sets.length)) {
+        alert("One or more exercises are missing completed sets.");
+        return;
+    }
 
     const workoutData = {
-
-        split:
-            split.name,
-
-        workout:
-            activeDay.name,
-
+        split: split.name,
+        workout: activeDay.name,
         exercises,
-
-        completedAt:
-            serverTimestamp()
+        completedAt: serverTimestamp()
     };
 
+    const oldText = button.textContent;
+    button.disabled = true;
+    button.textContent = "Saving...";
 
     try {
+        // Save the user's workout first. This is the only write required
+        // for Finish Workout to succeed.
+        const saved = await addDoc(
+            collection(db, "users", user.uid, "workouts"),
+            workoutData
+        );
 
-        const saved =
-            await addDoc(
-
-                collection(
-                    db,
-                    "users",
-                    user.uid,
-                    "workouts"
-                ),
-
-                workoutData
-            );
-
-
-        try {
-
-            await setDoc(
-
-                doc(
-                    db,
-                    "sharedWorkouts",
-                    user.uid,
-                    "items",
-                    saved.id
-                ),
-
-                workoutData
-            );
-
+        // Sharing is optional and must never prevent finishing a workout.
+        if (profile?.shareWeights || profile?.shareCalendar) {
+            try {
+                await setDoc(
+                    doc(db, "sharedWorkouts", user.uid, "items", saved.id),
+                    workoutData
+                );
+            } catch (shareError) {
+                console.error("Workout saved, but sharing failed:", shareError);
+            }
         }
 
-        catch (shareError) {
-
-            console.error(
-                "Workout saved, but sharing failed:",
-                shareError
-            );
-        }
-
-
-
-        activeDay =
-            null;
-
-
-        $("finishWorkout")
-            .style.display =
-                "none";
-
-
-        screen(
-            "homeScreen"
-        );
-
-
-        alert(
-            "Workout saved!"
-        );
-
-    }
-
-    catch (error) {
-
-        console.error(error);
-
-
-        alert(
-            "Could not save workout: " +
-            error.message
-        );
+        activeDay = null;
+        button.style.display = "none";
+        screen("homeScreen");
+        alert("Workout saved!");
+    } catch (error) {
+        console.error("Finish Workout failed:", error);
+        alert("Could not save workout. " + (error?.message || "Please try again."));
+    } finally {
+        button.disabled = false;
+        button.textContent = oldText;
     }
 };
-
 
 $("exitWorkout").onclick =
 () => {
