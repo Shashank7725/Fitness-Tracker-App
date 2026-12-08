@@ -2737,6 +2737,15 @@ function normEmail(email) {
 }
 
 
+function exerciseKey(name) {
+
+    return String(name || "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+}
+
+
 async function emailKey(email) {
 
     const bytes =
@@ -3867,8 +3876,7 @@ async function previousFor(day) {
             exercise => {
 
                 result[
-                    exercise.name
-                        .toLowerCase()
+                    exerciseKey(exercise.name)
                 ] = null;
             }
         );
@@ -3909,10 +3917,7 @@ async function previousFor(day) {
                     exercise => {
 
                         const key =
-                            String(
-                                exercise.name
-                            )
-                                .toLowerCase();
+                            exerciseKey(exercise.name);
 
 
                         if (
@@ -4002,8 +4007,7 @@ function makeWorkoutCard(exercise) {
 
     const old =
         previous[
-            exercise.name
-                .toLowerCase()
+            exerciseKey(exercise.name)
         ];
 
 
@@ -4285,8 +4289,7 @@ function finishExercise(
 
     const old =
         previous[
-            exercise.name
-                .toLowerCase()
+            exerciseKey(exercise.name)
         ];
 
 
