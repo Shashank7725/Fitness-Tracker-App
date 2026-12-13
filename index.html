@@ -615,6 +615,25 @@ label {
 .progressHistorySet { margin:3px 0; }
 @media(max-width:390px) { .progressExerciseGrid { grid-template-columns:1fr; } }
 
+/* =========================
+   CALORIE TRACKER
+========================= */
+.calorieSummary { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+.calorieStat { background:var(--soft); border-radius:14px; padding:14px; }
+.calorieStat b { display:block; font-size:27px; margin-top:3px; }
+.calorieBar { height:10px; background:var(--soft); border-radius:99px; overflow:hidden; margin:14px 0 6px; }
+.calorieBar span { display:block; height:100%; background:var(--primary); border-radius:inherit; transition:width .25s ease; }
+.calorieBar span.over { background:var(--red); }
+.foodRow { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 0; border-bottom:1px solid var(--border); }
+.foodRow:last-child { border-bottom:0; }
+.foodMeta { min-width:0; }
+.foodMeta b, .foodMeta div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.foodMacros { color:var(--secondary); font-size:12px; margin-top:3px; }
+.foodCalories { text-align:right; white-space:nowrap; }
+.foodCalories button { border:0; background:none; color:var(--red); font-size:12px; padding:4px 0 0; }
+.calorieDate { display:flex; align-items:center; gap:8px; }
+.calorieDate input { flex:1; }
+
 
 /* =========================
    CALENDAR
@@ -1417,6 +1436,14 @@ title="Progress"
 📈
 </button>
 
+<button
+id="calorieButton"
+class="icon"
+title="Calories"
+>
+🍽️
+</button>
+
 
 <button
 class="icon themeBtn"
@@ -1580,6 +1607,59 @@ Finish Workout
     <div id="progressExerciseGrid" class="progressExerciseGrid"></div>
 </div>
 <div id="progressDetail" style="display:none"></div>
+</div>
+
+<!-- =========================
+     CALORIE TRACKER
+========================= -->
+<div id="calorieScreen" class="screen">
+<button id="calorieBack" class="back">← Back</button>
+<div class="muted">NUTRITION TRACKER</div>
+<h1>Calories</h1>
+<p>Keep a simple daily record of what you eat.</p>
+
+<div class="card">
+    <div class="calorieDate">
+        <button id="caloriePrev" class="icon" aria-label="Previous day">‹</button>
+        <input id="calorieDate" type="date" aria-label="Calorie log date">
+        <button id="calorieNext" class="icon" aria-label="Next day">›</button>
+    </div>
+    <div class="calorieSummary">
+        <div class="calorieStat"><span class="muted">EATEN</span><b id="caloriesEaten">0</b><span class="muted">kcal</span></div>
+        <div class="calorieStat"><span class="muted">GOAL</span><b id="caloriesGoalLabel">2,000</b><span class="muted">kcal</span></div>
+    </div>
+    <div class="calorieBar"><span id="calorieProgressBar"></span></div>
+    <div id="calorieRemaining" class="muted">2,000 kcal remaining</div>
+</div>
+
+<div class="card">
+    <h2>Daily calorie goal</h2>
+    <div class="grid2">
+        <div><label for="calorieGoal">Goal (kcal)</label><input id="calorieGoal" type="number" min="1" step="50" placeholder="2000"></div>
+        <div><label for="waterGoal">Protein goal (g)</label><input id="proteinGoal" type="number" min="0" step="5" placeholder="150"></div>
+    </div>
+    <button id="saveCalorieSettings" class="secondary">Save Goals</button>
+</div>
+
+<div class="card">
+    <h2>Add food</h2>
+    <label for="foodName">Food or meal</label>
+    <input id="foodName" placeholder="Chicken rice bowl">
+    <div class="grid2">
+        <div><label for="foodCalories">Calories</label><input id="foodCalories" type="number" min="0" placeholder="550"></div>
+        <div><label for="foodProtein">Protein (g)</label><input id="foodProtein" type="number" min="0" placeholder="35"></div>
+    </div>
+    <div class="grid2">
+        <div><label for="foodCarbs">Carbs (g)</label><input id="foodCarbs" type="number" min="0" placeholder="60"></div>
+        <div><label for="foodFat">Fat (g)</label><input id="foodFat" type="number" min="0" placeholder="15"></div>
+    </div>
+    <button id="addFood" class="primary">Add Food</button>
+</div>
+
+<div class="card">
+    <h2>Today's log</h2>
+    <div id="foodLog"><div class="muted">No food logged yet.</div></div>
+</div>
 </div>
 
 <!-- =========================
@@ -3100,6 +3180,131 @@ async function loadSplit() {
 
 
     renderSplit();
+}
+
+/* =========================
+   CALORIE TRACKER
+========================= */
+let calorieDate = new Date();
+let calorieEntries = [];
+let calorieSettings = { goal: 2000, proteinGoal: 150 };
+
+function calorieDateKey() {
+    return dkey(calorieDate);
+}
+
+async function openCalories() {
+    calorieDate = new Date();
+    $("calorieDate").value = calorieDateKey();
+    screen("calorieScreen");
+    await loadCalorieSettings();
+    await loadCalorieEntries();
+}
+
+async function loadCalorieSettings() {
+    try {
+        const snapshot = await getDoc(doc(db, "users", user.uid, "data", "calorieSettings"));
+        if (snapshot.exists()) calorieSettings = { ...calorieSettings, ...snapshot.data() };
+    } catch (error) {
+        console.error(error);
+    }
+    $("calorieGoal").value = calorieSettings.goal;
+    $("proteinGoal").value = calorieSettings.proteinGoal;
+}
+
+async function loadCalorieEntries() {
+    $("foodLog").innerHTML = '<div class="loading">Loading...</div>';
+    calorieEntries = [];
+    try {
+        const snapshot = await getDocs(query(
+            collection(db, "users", user.uid, "calories"),
+            where("date", "==", calorieDateKey())
+        ));
+        snapshot.forEach(entry => calorieEntries.push({ id: entry.id, ...entry.data() }));
+        calorieEntries.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    } catch (error) {
+        console.error(error);
+    }
+    renderCalories();
+}
+
+function renderCalories() {
+    const eaten = calorieEntries.reduce((sum, item) => sum + Number(item.calories || 0), 0);
+    const protein = calorieEntries.reduce((sum, item) => sum + Number(item.protein || 0), 0);
+    const goal = Number(calorieSettings.goal) || 2000;
+    const remaining = goal - eaten;
+    $("caloriesEaten").textContent = eaten.toLocaleString();
+    $("caloriesGoalLabel").textContent = goal.toLocaleString();
+    $("calorieRemaining").textContent = remaining >= 0
+        ? `${remaining.toLocaleString()} kcal remaining · ${protein}g protein`
+        : `${Math.abs(remaining).toLocaleString()} kcal over goal · ${protein}g protein`;
+    $("calorieProgressBar").style.width = `${Math.min(100, eaten / goal * 100)}%`;
+    $("calorieProgressBar").classList.toggle("over", eaten > goal);
+    const log = $("foodLog");
+    log.innerHTML = calorieEntries.length ? calorieEntries.map(item => `
+        <div class="foodRow">
+            <div class="foodMeta"><b>${esc(item.name)}</b><div class="foodMacros">${item.protein || 0}g protein · ${item.carbs || 0}g carbs · ${item.fat || 0}g fat</div></div>
+            <div class="foodCalories"><b>${Number(item.calories || 0).toLocaleString()} kcal</b><br><button data-delete-food="${esc(item.id)}">Remove</button></div>
+        </div>`).join("") : '<div class="muted">No food logged yet.</div>';
+    log.querySelectorAll("[data-delete-food]").forEach(button => {
+        button.onclick = () => deleteFood(button.dataset.deleteFood);
+    });
+}
+
+$("calorieButton").onclick = openCalories;
+$("calorieBack").onclick = () => screen("homeScreen");
+$("calorieDate").onchange = async event => {
+    calorieDate = new Date(`${event.target.value}T12:00:00`);
+    await loadCalorieEntries();
+};
+$("caloriePrev").onclick = async () => {
+    calorieDate.setDate(calorieDate.getDate() - 1);
+    $("calorieDate").value = calorieDateKey();
+    await loadCalorieEntries();
+};
+$("calorieNext").onclick = async () => {
+    calorieDate.setDate(calorieDate.getDate() + 1);
+    $("calorieDate").value = calorieDateKey();
+    await loadCalorieEntries();
+};
+$("saveCalorieSettings").onclick = async () => {
+    const goal = Math.max(1, Number($("calorieGoal").value) || 2000);
+    const proteinGoal = Math.max(0, Number($("proteinGoal").value) || 0);
+    calorieSettings = { goal, proteinGoal };
+    await setDoc(doc(db, "users", user.uid, "data", "calorieSettings"), calorieSettings);
+    renderCalories();
+};
+$("addFood").onclick = async () => {
+    const name = $("foodName").value.trim();
+    const calories = Number($("foodCalories").value);
+    if (!name || !Number.isFinite(calories) || calories < 0) {
+        alert("Enter a food name and calorie amount.");
+        return;
+    }
+    const button = $("addFood");
+    button.disabled = true;
+    try {
+        await addDoc(collection(db, "users", user.uid, "calories"), {
+            name,
+            calories,
+            protein: Math.max(0, Number($("foodProtein").value) || 0),
+            carbs: Math.max(0, Number($("foodCarbs").value) || 0),
+            fat: Math.max(0, Number($("foodFat").value) || 0),
+            date: calorieDateKey(),
+            createdAt: serverTimestamp()
+        });
+        ["foodName", "foodCalories", "foodProtein", "foodCarbs", "foodFat"].forEach(id => $(id).value = "");
+        await loadCalorieEntries();
+    } catch (error) {
+        alert("Could not save food. " + error.message);
+    } finally {
+        button.disabled = false;
+    }
+};
+
+async function deleteFood(id) {
+    await deleteDoc(doc(db, "users", user.uid, "calories", id));
+    await loadCalorieEntries();
 }
 
 
