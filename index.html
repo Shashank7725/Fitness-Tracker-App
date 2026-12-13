@@ -1643,6 +1643,13 @@ Finish Workout
 
 <div class="card">
     <h2>Add food</h2>
+    <label for="foodSearch">Search packaged foods</label>
+    <input id="foodSearch" type="search" placeholder="Search by product or brand">
+    <button id="searchFoods" class="secondary">Search foods</button>
+    <div id="foodSearchResults" aria-live="polite"></div>
+    <p class="muted">Search results use Open Food Facts values per 100 g. Select a result and adjust the amount or nutrition before saving.</p>
+    <label for="foodAmount">Amount (g)</label>
+    <input id="foodAmount" type="number" min="1" value="100">
     <label for="foodName">Food or meal</label>
     <input id="foodName" placeholder="Chicken rice bowl">
     <div class="grid2">
@@ -3188,6 +3195,51 @@ async function loadSplit() {
 let calorieDate = new Date();
 let calorieEntries = [];
 let calorieSettings = { goal: 2000, proteinGoal: 150 };
+let selectedNutrition = null;
+
+function applyFoodAmount() {
+    if (!selectedNutrition) return;
+    const amount = Number($("foodAmount").value);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    for (const [id, value] of Object.entries(selectedNutrition)) {
+        $(id).value = Math.round(value * amount / 100 * 10) / 10;
+    }
+}
+
+$("foodAmount").oninput = applyFoodAmount;
+$("searchFoods").onclick = async () => {
+    const term = $("foodSearch").value.trim();
+    if (!term) return;
+    const results = $("foodSearchResults");
+    const button = $("searchFoods");
+    button.disabled = true;
+    results.textContent = "Searching…";
+    try {
+        const params = new URLSearchParams({search_terms: term, search_simple: "1", action: "process", json: "1", page_size: "15", fields: "product_name,brands,nutriments"});
+        const response = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?${params}`);
+        if (!response.ok) throw new Error("Search unavailable");
+        const data = await response.json();
+        const products = (data.products || []).filter(p => p.product_name && Number.isFinite(p.nutriments?.["energy-kcal_100g"]) && ["proteins_100g", "carbohydrates_100g", "fat_100g"].every(k => Number.isFinite(p.nutriments?.[k])));
+        results.textContent = "";
+        if (!products.length) results.textContent = "No matching products with complete nutrition information found.";
+        products.forEach(product => {
+            const choice = document.createElement("button");
+            choice.className = "secondary";
+            choice.textContent = `${product.product_name}${product.brands ? ` · ${product.brands}` : ""} · ${product.nutriments["energy-kcal_100g"]} kcal / 100 g`;
+            choice.onclick = () => {
+                $("foodName").value = product.product_name;
+                selectedNutrition = { foodCalories: product.nutriments["energy-kcal_100g"], foodProtein: product.nutriments.proteins_100g, foodCarbs: product.nutriments.carbohydrates_100g, foodFat: product.nutriments.fat_100g };
+                applyFoodAmount();
+                results.textContent = `Selected: ${product.product_name}${product.brands ? ` · ${product.brands}` : ""}`;
+            };
+            results.appendChild(choice);
+        });
+    } catch (error) {
+        results.textContent = "Could not search foods. Check your connection and try again.";
+    } finally {
+        button.disabled = false;
+    }
+};
 
 function calorieDateKey() {
     return dkey(calorieDate);
@@ -3294,6 +3346,7 @@ $("addFood").onclick = async () => {
             createdAt: serverTimestamp()
         });
         ["foodName", "foodCalories", "foodProtein", "foodCarbs", "foodFat"].forEach(id => $(id).value = "");
+        selectedNutrition = null;
         await loadCalorieEntries();
     } catch (error) {
         alert("Could not save food. " + error.message);
